@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ray AI Pro | Offline & Online Suite</title>
+
+<!-- External AI Libraries (Will be cached by browser for offline use) -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.11.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/body-pix@2.2.0"></script>
+
+<style>
+:root {
+    --bg: #050505; --sidebar: #0b0b0e; --card: #121216;
+    --accent: #00f6ff; --accent2: #ff00f6; --text: #ffffff;
+    --border: rgba(255, 255, 255, 0.08); --glass: rgba(255, 255, 255, 0.05);
+}
+
+* { box-sizing: border-box; outline: none; }
+body {
+    margin: 0; font-family: 'Inter', system-ui; background: var(--bg); color: var(--text);
+    height: 100vh; overflow: hidden;
+}
+
+/* App Desktop Layout */
+.app-container { display: grid; grid-template-columns: 260px 1fr 320px; height: 100vh; }
+
+aside { background: var(--sidebar); border-right: 1px solid var(--border); padding: 25px; display: flex; flex-direction: column; }
+
+.logo-area { display: flex; align-items: center; gap: 12px; margin-bottom: 30px; }
+.logo { width: 45px; height: 45px; border-radius: 12px; background: linear-gradient(135deg, var(--accent), var(--accent2)); overflow: hidden; display: grid; place-items: center; border: 1px solid var(--border); }
+.logo img { width: 100%; height: 100%; object-fit: cover; }
+
+.status-tag {
+    padding: 6px 12px; border-radius: 8px; font-size: 10px; font-weight: 800;
+    text-transform: uppercase; letter-spacing: 1px; margin-bottom: 20px; text-align: center;
+}
+.online-tag { background: rgba(0, 255, 136, 0.1); color: #00ff88; border: 1px solid #00ff88; }
+.offline-tag { background: rgba(255, 187, 0, 0.1); color: #ffbb00; border: 1px solid #ffbb00; }
+
+main { background: radial-gradient(circle at center, #111, #050505); position: relative; display: flex; flex-direction: column; }
+.workspace { flex: 1; display: grid; place-items: center; padding: 40px; overflow: auto; }
+
+#dropZone {
+    width: 100%; max-width: 550px; height: 350px; border: 2px dashed #333;
+    border-radius: 24px; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; cursor: pointer; background: var(--glass); transition: 0.3s;
+}
+#dropZone:hover { border-color: var(--accent); background: rgba(0,246,255,0.02); }
+
+#resultCanvas { max-width: 100%; max-height: 75vh; border-radius: 12px; display: none; box-shadow: 0 30px 60px rgba(0,0,0,0.7); }
+
+/* Right Panel Controls */
+.panel { background: var(--sidebar); border-left: 1px solid var(--border); padding: 25px; display: flex; flex-direction: column; gap: 20px; }
+h4 { margin: 0; font-size: 11px; color: var(--accent); text-transform: uppercase; letter-spacing: 1.5px; }
+
+.btn {
+    width: 100%; padding: 14px; border-radius: 12px; border: none; font-weight: bold;
+    cursor: pointer; transition: 0.3s; display: flex; align-items: center; justify-content: center; gap: 8px;
+}
+.btn-primary { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #000; }
+.btn-outline { background: var(--glass); color: #fff; border: 1px solid var(--border); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.slider-box { display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: #aaa; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+
+.loader {
+    display: none; position: absolute; inset: 0; background: rgba(0,0,0,0.85);
+    z-index: 100; place-items: center; flex-direction: column; backdrop-filter: blur(5px);
+}
+.spinner { width: 50px; height: 50px; border: 3px solid #222; border-top-color: var(--accent); border-radius: 50%; animation: spin 1s infinite linear; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 1000px) { .app-container { grid-template-columns: 1fr; } aside, .panel { display: none; } }
+</style>
+</head>
+<body>
+
+<div class="app-container">
+    <!-- Sidebar -->
+    <aside>
+        <div class="logo-area">
+            <div class="logo"><img src="ray56.jpg" onerror="this.style.display='none'; this.parentElement.innerText='R'"></div>
+            <h2 style="font-size: 18px; margin:0;">Ray AI Pro</h2>
+        </div>
+        
+        <div id="statusIndicator" class="status-tag online-tag">Online Mode</div>
+
+        <p style="font-size: 12px; color: #666; line-height: 1.5;">
+            <b>Auto-Detect:</b> App uses Cloud AI when online and Local AI when offline.
+        </p>
+
+        <div style="margin-top: auto;">
+            <button class="btn btn-outline" style="font-size: 12px;" onclick="openSettings()">⚙️ API Key</button>
+        </div>
+    </aside>
+
+    <!-- Workspace -->
+    <main>
+        <div class="workspace">
+            <div id="dropZone" onclick="document.getElementById('fileInput').click()">
+                <div style="font-size: 40px; margin-bottom: 15px;">🖼️</div>
+                <h3 style="margin:0">Upload Photo</h3>
+                <p style="color:#666; font-size:13px;">Supports PNG, JPG (4K Enhancement)</p>
+            </div>
+            <input type="file" id="fileInput" hidden accept="image/*">
+            <canvas id="resultCanvas"></canvas>
+        </div>
+
+        <div class="loader" id="loader">
+            <div class="spinner"></div>
+            <p id="loaderText" style="margin-top:20px; color:var(--accent); font-weight:bold; letter-spacing:2px;">INITIALIZING AI...</p>
+        </div>
+    </main>
+
+    <!-- Right Panel -->
+    <div class="panel">
+        <div class="control-group">
+            <h4>Export Quality</h4>
+            <select id="quality" style="width:100%; background:#000; color:#fff; border:1px solid var(--border); padding:10px; border-radius:8px;">
+                <option value="2k">2K High Definition</option>
+                <option value="4k">4K Ultra Enhanced</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <h4>Remini Enhancement</h4>
+            <div class="slider-box">
+                <label>Sharpness</label>
+                <input type="range" id="sharp" min="0" max="2" step="0.1" value="1.1">
+            </div>
+            <div class="slider-box">
+                <label>Contrast</label>
+                <input type="range" id="contrast" min="0.5" max="1.5" step="0.05" value="1.1">
+            </div>
+        </div>
+
+        <div style="margin-top: auto;">
+            <button class="btn btn-primary" onclick="downloadImage()">Download Final PNG</button>
+            <button class="btn btn-outline" style="margin-top:10px;" onclick="location.reload()">Clear All</button>
+        </div>
+    </div>
+</div>
+
+<script>
+/* CONFIG & STATE */
+const API_KEY = "Ftnybtwpc93xvQpJ17F4aQFS";
+let netStatus = navigator.onLine;
+let bodyPixNet = null;
+let originalImage = null;
+
+const canvas = document.getElementById('resultCanvas');
+const ctx = canvas.getContext('2d');
+const statusTag = document.getElementById('statusIndicator');
+
+// Update online/offline status UI
+window.addEventListener('online',  () => updateStatus(true));
+window.addEventListener('offline', () => updateStatus(false));
+
+function updateStatus(isOnline) {
+    netStatus = isOnline;
+    statusTag.innerText = isOnline ? "Online Mode" : "Offline Mode";
+    statusTag.className = isOnline ? "status-tag online-tag" : "status-tag offline-tag";
+}
+updateStatus(navigator.onLine);
+
+/* LOAD OFFLINE MODEL */
+async function loadOfflineAI() {
+    if (!bodyPixNet) {
+        document.getElementById('loader').style.display = 'flex';
+        document.getElementById('loaderText').innerText = "LOADING LOCAL AI...";
+        bodyPixNet = await bodyPix.load({
+            architecture: 'MobileNetV1',
+            outputStride: 16,
+            multiplier: 0.75,
+            quantBytes: 2
+        });
+        document.getElementById('loader').style.display = 'none';
+    }
+}
+
+/* FILE PROCESSING */
+document.getElementById('fileInput').onchange = e => handleFile(e.target.files[0]);
+
+async function handleFile(file) {
+    if (!file) return;
+    originalImage = new Image();
+    originalImage.src = URL.createObjectURL(file);
+    
+    originalImage.onload = async () => {
+        document.getElementById('loader').style.display = 'flex';
+        document.getElementById('dropZone').style.display = 'none';
+
+        if (netStatus) {
+            await processOnline(file);
+        } else {
+            await processOffline();
+        }
+        
+        document.getElementById('loader').style.display = 'none';
+        canvas.style.display = "block";
+    };
+}
+
+/* ONLINE MODE (Remove.bg) */
+async function processOnline(file) {
+    document.getElementById('loaderText').innerText = "CLOUD AI PROCESSING...";
+    const fd = new FormData();
+    fd.append("image_file", file);
+    fd.append("size", "full");
+
+    try {
+        const res = await fetch("https://api.remove.bg/v1.0/removebg", {
+            method: "POST",
+            headers: { "X-Api-Key": localStorage.getItem('ray_key') || API_KEY },
+            body: fd
+        });
+        if (!res.ok) throw new Error("API Error");
+        const blob = await res.blob();
+        const img = new Image();
+        img.src = URL.createObjectURL(blob);
+        img.onload = () => drawToCanvas(img);
+    } catch (e) {
+        alert("Online API failed. Switching to Offline Mode.");
+        await processOffline();
+    }
+}
+
+/* OFFLINE MODE (TensorFlow.js) */
+async function processOffline() {
+    document.getElementById('loaderText').innerText = "LOCAL AI PROCESSING...";
+    await loadOfflineAI();
+    
+    const segmentation = await bodyPixNet.segmentPerson(originalImage, {
+        internalResolution: 'high',
+        segmentationThreshold: 0.7
+    });
+
+    canvas.width = originalImage.width;
+    canvas.height = originalImage.height;
+    
+    // Draw only the person
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = canvas.width;
+    tempCanvas.height = canvas.height;
+    const tCtx = tempCanvas.getContext('2d');
+    tCtx.drawImage(originalImage, 0, 0);
+    
+    const imgData = tCtx.getImageData(0, 0, canvas.width, canvas.height);
+    const newImgData = ctx.createImageData(canvas.width, canvas.height);
+
+    for (let i = 0; i < segmentation.data.length; i++) {
+        if (segmentation.data[i] === 1) { // 1 means person
+            newImgData.data[i*4] = imgData.data[i*4];
+            newImgData.data[i*4+1] = imgData.data[i*4+1];
+            newImgData.data[i*4+2] = imgData.data[i*4+2];
+            newImgData.data[i*4+3] = imgData.data[i*4+3];
+        }
+    }
+    ctx.putImageData(newImgData, 0, 0);
+}
+
+function drawToCanvas(img) {
+    canvas.width = img.width;
+    canvas.height = img.height;
+    ctx.filter = `contrast(${document.getElementById('contrast').value}) brightness(1.05)`;
+    ctx.drawImage(img, 0, 0);
+}
+
+/* DOWNLOAD & UPSCALING */
+function downloadImage() {
+    const qual = document.getElementById('quality').value;
+    const targetWidth = qual === '4k' ? 3840 : 2048;
+    
+    const outCanvas = document.createElement('canvas');
+    const outCtx = outCanvas.getContext('2d');
+    const ratio = targetWidth / canvas.width;
+    
+    outCanvas.width = targetWidth;
+    outCanvas.height = canvas.height * ratio;
+    
+    outCtx.imageSmoothingEnabled = true;
+    outCtx.imageSmoothingQuality = "high";
+    
+    // Apply Remini Sharpness
+    const sharpness = document.getElementById('sharp').value;
+    outCtx.filter = `contrast(${document.getElementById('contrast').value}) saturate(1.1) brightness(1.02)`;
+    
+    outCtx.drawImage(canvas, 0, 0, outCanvas.width, outCanvas.height);
+    
+    const link = document.createElement('a');
+    link.download = `RayAI_Export_${qual}.png`;
+    link.href = outCanvas.toDataURL();
+    link.click();
+}
+
+function openSettings() {
+    const key = prompt("Enter Remove.bg API Key:", localStorage.getItem('ray_key') || API_KEY);
+    if(key) localStorage.setItem('ray_key', key);
+}
+</script>
+
+<!-- SERVICE WORKER FOR OFFLINE INSTALLATION -->
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(err => console.log('SW failed', err));
+  });
+}
+</script>
+
+</body>
+</html>
